@@ -26,7 +26,9 @@ class Api::PostsController < ApplicationController
 
     ActiveRecord::Base.transaction do
       if params[:del_pic]
-        posts.each{ |post| post.image.destroy }
+        posts.each do |post|
+          post.image.purge if post.image.attached?
+        end
       else
         posts.each{ |post| post.destroy! }
       end

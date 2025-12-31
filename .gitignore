@@ -28,3 +28,4 @@
 /public/system*
 
 /coverage
+vendor/bundle/

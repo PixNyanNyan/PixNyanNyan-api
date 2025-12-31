@@ -5,55 +5,67 @@ git_source(:github) do |repo_name|
   "https://github.com/#{repo_name}.git"
 end
 
-# Bundle edge Rails instead: gem 'rails', github: 'rails/rails'
-gem 'rails', '~> 5.1.1'
+# Rails 8.1.1
+gem 'rails', '~> 8.0.1'
+
 # Use pg as the database for Active Record
-gem 'pg'
+gem 'pg', '~> 1.1'
+
 # Use Puma as the app server
-gem 'puma', '~> 3.0'
-# Serializer for JSON API
-gem 'active_model_serializers', '~> 0.10.6'
-# Image upload
-gem 'paperclip', '~> 5.1.0'
+gem 'puma', '~> 6.0'
+
+# Serializer for JSON API (ActiveModelSerializers is not actively maintained, but we keep it for now or replace if broken.
+# 0.10.x is old. Let's try to update to latest or use a fork if needed, but 0.10.13 is latest stable from 2022)
+gem 'active_model_serializers', '~> 0.10.13'
+
+# Active Storage dependencies (replaces Paperclip)
+gem 'image_processing', '~> 1.2'
+
 # Prevent bot
 gem 'recaptcha'
+
 # Account management
-gem 'devise', '~> 4.3.0'
-gem 'rbnacl-libsodium', require: 'rbnacl/libsodium'
+gem 'devise', '~> 4.9'
+
+# Cryptography
+gem 'rbnacl', '~> 7.1'
 gem 'jwt'
+
 # Error handling
 gem 'rambulance'
+
 # Request throttling
 gem 'rack-attack'
+
 # Use Redis for ActionCable and cache_store
-gem 'redis', '~> 3.0'
-gem 'redis-rails'
+gem 'redis', '>= 4.0'
+
 # JSON encoder
 gem 'oj'
 
-# Use Capistrano for deployment
-# gem 'capistrano-rails', group: :development
+# Authentication
+gem 'bcrypt', '~> 3.1.7'
 
-# Use Rack CORS for handling Cross-Origin Resource Sharing (CORS), making cross-origin AJAX possible
-# gem 'rack-cors'
+# Use Rack CORS for handling Cross-Origin Resource Sharing (CORS)
+gem 'rack-cors'
+
+# Bootsnap
+gem 'bootsnap', require: false
 
 group :development, :test do
-  # Call 'byebug' anywhere in the code to stop execution and get a debugger console
-  gem 'byebug', platform: :mri
+  gem 'debug', platforms: %i[ mri mingw x64_mingw ]
   gem 'dotenv-rails'
-  gem 'rspec-rails', '~> 3.5'
+  gem 'rspec-rails', '~> 6.0'
 end
 
 group :development do
-  gem 'listen', '~> 3.0.5'
-  # Spring speeds up development by keeping your application running in the background. Read more: https://github.com/rails/spring
+  gem 'listen', '~> 3.0'
   gem 'spring'
   gem 'spring-watcher-listen', '~> 2.0.0'
 end
 
 group :test do
-  gem "codeclimate-test-reporter", "~> 1.0.0"
-  gem 'simplecov'
+  gem 'simplecov', require: false
 end
 
 # Windows does not include zoneinfo files, so bundle the tzinfo-data gem
