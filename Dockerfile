@@ -1,36 +1,39 @@
 # Base our image on an official, minimal image of our preferred Ruby
-FROM ruby:2.4-alpine
+FROM ruby:3.3-alpine
 
 # Install essential Linux packages
-RUN apk update && apk upgrade
-RUN apk add build-base postgresql-dev postgresql-client tzdata file imagemagick
+# build-base: for compiling gems
+# postgresql-dev: for pg gem
+# tzdata: for timezone
+# file: useful for file type detection
+# imagemagick: for image processing
+# git: for bundle install from git sources
+# gcompat: sometimes needed for compatibility
+RUN apk update && apk upgrade && \
+    apk add --no-cache build-base postgresql-dev postgresql-client tzdata file imagemagick git gcompat
 
 # Define where our application will live inside the image
 ENV RAILS_ROOT /pixnyannyan
 
-# Create application home. App server will need the pids dir so just create everything in one shot
+# Create application home
 RUN mkdir -p $RAILS_ROOT/tmp/pids
 
 # Set our working directory inside the image
 WORKDIR $RAILS_ROOT
 
-# Use the Gemfiles as Docker cache markers. Always bundle before copying app src.
-# (the src likely changed and we don't want to invalidate Docker's cache too early)
-# http://ilikestuffblog.com/2014/01/06/how-to-skip-bundle-install-when-deploying-a-rails-app-to-docker/
-ADD Gemfile Gemfile
+# Use the Gemfiles as Docker cache markers.
+COPY Gemfile Gemfile
+COPY Gemfile.lock Gemfile.lock
 
-ADD Gemfile.lock Gemfile.lock
-
-# Prevent bundler warnings; ensure that the bundler version executed is >= that which created Gemfile.lock
+# Install bundler and gems
 RUN gem install bundler
-
-# Finish establishing our Ruby enviornment
-RUN bundle install --deployment --without development test
+RUN bundle install
 
 # Copy the Rails application into place
-ADD . .
+COPY . .
+
+# Expose port
+EXPOSE 3000
 
 # Define the script we want run once the container boots
-# Use the "exec" form of CMD so our script shuts down gracefully on SIGTERM (i.e. `docker stop`)
-EXPOSE 3000
-CMD $RAILS_ROOT/app_cmd.sh
+CMD ["./app_cmd.sh"]

@@ -1,27 +1,15 @@
 class Post < ApplicationRecord
   include NullifyBlankAttributes
 
-  # image Attachment
-  has_attached_file :image, {
-    styles: { small: ['125x125>', :jpg], medium: ['250x250>', :jpg], original: '' },
-    convert_options: { 
-      small: '-quality 80 -interlace Plane -strip',
-      medium: '-quality 80 -interlace Plane -strip',
-      original: '-strip'
-    }
-  }
-  validates_attachment_content_type :image, content_type: /\Aimage\/(png|gif|jpeg|pjpeg)\z/
-  validates_attachment_size :image, in: 0..MAX_IMAGE_KB_SIZE.kilobytes
-  serialize :image_dimensions
-  before_save :extract_image_dimensions
+  # Replace Paperclip with ActiveStorage
+  has_one_attached :image
 
-  # association
-  has_many :replies, class_name: 'Post',
-    foreign_key: 'parent_post_id', dependent: :destroy
-  belongs_to :parent_post, class_name: 'Post', optional: true,
-    foreign_key: 'parent_post_id', counter_cache: :reply_count
-  has_many :complaints, dependent: :destroy
-  belongs_to :admin, optional: true
+  # Validation for ActiveStorage (requires custom validator or gems like active_storage_validations)
+  # For now, we implement a simple custom validation
+  validate :validate_image_type
+  validate :validate_image_size
+
+  serialize :image_dimensions
 
   # callbacks
   before_validation :generate_id_hash
@@ -33,6 +21,17 @@ class Post < ApplicationRecord
   after_update_commit -> { broadcast_to_everyone('update') }
   after_destroy_commit -> { broadcast_to_everyone('destroy') }
   
+  # Extract dimensions before saving if image is attached and changed
+  before_save :extract_image_dimensions, if: -> { image.attached? && image.new_record? }
+
+  # association
+  has_many :replies, class_name: 'Post',
+    foreign_key: 'parent_post_id', dependent: :destroy
+  belongs_to :parent_post, class_name: 'Post', optional: true,
+    foreign_key: 'parent_post_id', counter_cache: :reply_count
+  has_many :complaints, dependent: :destroy
+  belongs_to :admin, optional: true
+
   # validations
   validates :message, length: { maximum: MAX_POST_MESSAGE_WORDCOUNT }
   validates :title, length: { maximum: 200 }
@@ -101,6 +100,20 @@ class Post < ApplicationRecord
 
   ## Validators
 
+  def validate_image_type
+    return unless image.attached?
+    if !image.content_type.in?(%w(image/png image/gif image/jpeg image/pjpeg))
+      errors.add(:image, 'must be a JPEG, PNG, or GIF')
+    end
+  end
+
+  def validate_image_size
+    return unless image.attached?
+    if image.byte_size > MAX_IMAGE_KB_SIZE.kilobytes
+      errors.add(:image, "is too big")
+    end
+  end
+
   def parent_post_presence
     unless Post.threads.find_by(id: self[:parent_post_id])
       errors.add(:parent_post_id, 'incorrect reference')
@@ -108,7 +121,7 @@ class Post < ApplicationRecord
   end
 
   def content_presence
-    if message.blank? && image.blank?
+    if message.blank? && !image.attached?
       errors.add(:base, 'Message and image are both empty')
     end
   end
@@ -149,10 +162,19 @@ class Post < ApplicationRecord
       throw :abort
     end
 
-    image_file = image.staged_path || image.path
-    image_hash = image_file.nil? ? nil : Digest::SHA1.file(image_file).base64digest
-    if image_hash && Blocklist.where(image_hash: image_hash).size > 0
-      throw :abort
+    # ActiveStorage image hash check would be more complex as it's async usually,
+    # but for local upload we can try to access the blob.
+    if image.attached?
+      # ActiveStorage uses MD5 by default for checksum, but we need SHA1 for legacy compatibility
+      # We calculate it manually from the uploaded file
+      sha1_hash = nil
+      image.blob.open do |file|
+        sha1_hash = Digest::SHA1.file(file.path).base64digest
+      end
+
+      if sha1_hash && Blocklist.where(image_hash: sha1_hash).size > 0
+        throw :abort
+      end
     end
   end
 
@@ -163,13 +185,17 @@ class Post < ApplicationRecord
   end
 
   def extract_image_dimensions
-    return if image_content_type.nil?
+    # ActiveStorage doesn't provide dimensions by default without analyzing
+    # We can use MiniMagick to read it from the IO
+    return unless image.attached?
 
-    tempfile = image.queued_for_write[:original]
-    unless tempfile.nil?
-      geometry = Paperclip::Geometry.from_file(tempfile)
-      self[:image_dimensions] = [geometry.width.to_i, geometry.height.to_i]
+    # In ActiveStorage 6+, we can use analyze, but for immediate sync access before save:
+    image.blob.open do |file|
+      image = MiniMagick::Image.open(file.path)
+      self[:image_dimensions] = [image.width, image.height]
     end
+  rescue StandardError => e
+    Rails.logger.error "Failed to extract dimensions: #{e.message}"
   end
 
   def broadcast_to_everyone(action)
